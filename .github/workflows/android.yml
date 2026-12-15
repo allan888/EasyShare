@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - ci/signed-apk
   pull_request:
   workflow_dispatch:
     inputs:
@@ -27,6 +28,19 @@ jobs:
     timeout-minutes: 30
 
     steps:
+      - name: Check signing configuration
+        if: github.event_name != 'pull_request'
+        env:
+          HAS_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE_BASE64 != '' }}
+          HAS_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD != '' }}
+          HAS_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD != '' }}
+          HAS_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS != '' }}
+        run: |
+          if [[ "$HAS_KEYSTORE" != true || "$HAS_STORE_PASSWORD" != true || "$HAS_KEY_PASSWORD" != true || "$HAS_ALIAS" != true ]]; then
+            echo "::error::Missing Android signing secrets. See docs/RELEASING.md."
+            exit 1
+          fi
+
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -86,7 +100,7 @@ jobs:
           chmod 600 "$keystore_path"
           export SIGNING_KEYSTORE_PATH="$keystore_path"
 
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew :app:assembleRelease --no-daemon
 
           universal_apk="app/build/outputs/apk/release/app-universal-release.apk"
           arm64_apk="app/build/outputs/apk/release/app-arm64-v8a-release.apk"
@@ -101,19 +115,29 @@ jobs:
           unset SIGNING_KEYSTORE_PATH SIGNING_KEYSTORE_BASE64
           unset SIGNING_STORE_PASSWORD SIGNING_KEY_PASSWORD SIGNING_KEY_ALIAS
 
-          "$build_tools/apksigner" verify --verbose release/easy-share-universal.apk
-          "$build_tools/apksigner" verify --verbose release/easy-share-arm64.apk
+          expected_digest="3e0616ccfd31f1a3bd4ae088888b0683da673670d6e5a3d4fa21a902e2fd2a20"
+          for apk in release/easy-share-*.apk; do
+            "$build_tools/apksigner" verify --verbose --print-certs "$apk" > "$signing_dir/certs.txt"
+            digest="$(awk '/^Signer #1 certificate SHA-256 digest:/ {print $NF}' "$signing_dir/certs.txt")"
+            if [[ "$digest" != "$expected_digest" ]]; then
+              echo "::error::Unexpected signing certificate for $apk"
+              exit 1
+            fi
+          done
+          printf '%s\n' "$expected_digest" > release/CERTIFICATE_SHA256
+          printf 'Commit `%s`  \nSigning certificate SHA-256 `%s`\n' "$GITHUB_SHA" "$expected_digest" >> "$GITHUB_STEP_SUMMARY"
           (cd release && sha256sum easy-share-*.apk > SHA256SUMS)
 
       - name: Upload signed APKs
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: easy-share-${{ github.ref_name }}
+          name: easy-share-${{ github.ref_name == 'main' && 'main' || github.sha }}
           path: |
             release/easy-share-universal.apk
             release/easy-share-arm64.apk
             release/SHA256SUMS
+            release/CERTIFICATE_SHA256
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
