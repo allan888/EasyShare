@@ -5,6 +5,16 @@
 
 # APK signing
 
+## allan888/EasyShare fork
+
+The owner authorized a separate long-term release identity for this fork. Use
+the existing four SIGNING_* Actions secrets and `:app:assembleRelease` through
+Android CI on `ci/signed-apk`. The expected SHA-256 certificate fingerprint is
+`3e0616ccfd31f1a3bd4ae088888b0683da673670d6e5a3d4fa21a902e2fd2a20`.
+The original project's macOS signing details and fingerprint below apply only
+to HotKids/EasyShare. Never mix signing identities or commit credentials.
+
+
 - Every APK output must use the existing official Release signing identity. Never use debug or test signing, newly created or temporary keys, unsigned APKs, or signing fallbacks.
 - All APKs, including universal and arm64 outputs, must follow the same Gradle `:app:assembleRelease` packaging and `signingConfigs.release` signing path. Use native Gradle ABI splits; CI must not strip packaged APK contents or re-sign APKs afterward.
 - Keep bundle-to-APK conversion disabled; it is a separate packaging path from native Gradle ABI splits.
