@@ -118,9 +118,18 @@ jobs:
           expected_digest="3e0616ccfd31f1a3bd4ae088888b0683da673670d6e5a3d4fa21a902e2fd2a20"
           for apk in release/easy-share-*.apk; do
             "$build_tools/apksigner" verify --verbose --print-certs "$apk" > "$signing_dir/certs.txt"
-            digest="$(awk '/^Signer #1 certificate SHA-256 digest:/ {print $NF}' "$signing_dir/certs.txt")"
+            digest="$(awk '/certificate SHA-256 digest:/ {
+              sub(/^.*certificate SHA-256 digest:/, "")
+              gsub(/[[:space:]:]/, "")
+              print tolower($0)
+            }' "$signing_dir/certs.txt")"
+            if [[ ! "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "::error::Expected exactly one signing certificate SHA-256 digest for $apk"
+              grep -i 'SHA-256' "$signing_dir/certs.txt" || true
+              exit 1
+            fi
             if [[ "$digest" != "$expected_digest" ]]; then
-              echo "::error::Unexpected signing certificate for $apk"
+              echo "::error::Unexpected signing certificate for $apk (SHA-256 $digest)"
               exit 1
             fi
           done
